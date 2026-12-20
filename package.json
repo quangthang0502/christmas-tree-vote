@@ -1,0 +1,14 @@
+{
+ "name": "caythong",
+ "private": true,
+ "scripts": {
+  "dev": "wrangler dev",
+  "deploy": "wrangler deploy"
+ },
+ "engines": {
+  "node": ">=22.19"
+ },
+ "devDependencies": {
+  "wrangler": "^4.176.0"
+ }
+}
