@@ -187,7 +187,9 @@ async function admin(body) {
   }
 }
 
+let adminSig = '', uploading = false
 function drawAdmin(d) {
+  adminSig = JSON.stringify(d)
   const voters = new Map(d.votes.map((v) => [v.member, v]))
   const time = (ms) => new Date(ms).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })
   app.innerHTML = `<h2>Quản trị cuộc thi</h2>
@@ -228,11 +230,14 @@ function drawAdmin(d) {
     const input = e.target.closest('[data-photo]')
     if (!input?.files[0]) return
     say('Đang tải ảnh…')
+    uploading = true
     try {
       const data = await shrink(input.files[0])
       await admin({ action: 'photo', team: Number(input.dataset.photo), data })
     } catch (err) {
       say(err.message)
+    } finally {
+      uploading = false
     }
   }
   $('#filter').oninput = (e) => {
@@ -282,3 +287,35 @@ async function load() {
 }
 addEventListener('hashchange', load)
 load()
+
+/* ---------- live refresh ---------- */
+
+// Voters: every 10 s. Organiser: every 5 s. Paused while the tab is hidden.
+const mode = (s) => (s.revealed ? 'results' : s.device ? 'done' : s.open ? 'form' : 'closed')
+let tick = 0
+setInterval(async () => {
+  tick++
+  if (document.hidden || !TEAMS.length) return
+  try {
+    if (location.hash === '#admin') {
+      if (!password || !$('#votes') || uploading || (app.contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) return
+      const d = await api({ action: 'admin', password })
+      if (location.hash !== '#admin' || JSON.stringify(d) === adminSig) return
+      const filter = $('#filter')?.value || ''
+      drawAdmin(d)
+      if (filter) {
+        $('#filter').value = filter
+        $('#filter').dispatchEvent(new Event('input'))
+      }
+      return
+    }
+    if (tick % 2 || !status) return
+    const s = await api({ action: 'status', key })
+    if (location.hash === '#admin') return
+    // Leave the voting form alone while someone is filling it in.
+    if (mode(s) === 'form' && mode(status) === 'form') return void (status = s)
+    if (JSON.stringify(s) === JSON.stringify(status)) return
+    status = s
+    voter()
+  } catch {}
+}, 5000)
