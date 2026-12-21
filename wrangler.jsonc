@@ -14,5 +14,7 @@
     "bindings": [{ "name": "VOTES", "class_name": "VoteStore" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VoteStore"] }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Giữ các biến đặt tay trên dashboard Cloudflare khi deploy.
+  "keep_vars": true
 }

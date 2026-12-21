@@ -31,7 +31,7 @@ Secret của repo (Settings → Secrets and variables → Actions):
 - `TEAMS_JS_B64` — base64 của `src/teams.js` thật. Đổi danh sách đội thì cập nhật:
   `base64 -i src/teams.js | gh secret set TEAMS_JS_B64 -R quangthang0502/christmas-tree-vote`
 
-`ADMIN_PASSWORD` vẫn đặt thẳng trên Cloudflare, chỉ cần làm một lần:
+`ADMIN_PASSWORD` đặt thẳng trên Cloudflare (Workers & Pages → `caythong` → Settings → Variables and Secrets, loại **Secret**), chỉ cần làm một lần; deploy không xoá nó (`keep_vars: true`). Hoặc bằng lệnh:
 
 ```bash
 npx wrangler secret put ADMIN_PASSWORD
