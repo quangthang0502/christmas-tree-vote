@@ -22,10 +22,22 @@ npm run dev
 
 ## Deploy
 
+Tự động: mỗi lần push lên `main`, GitHub Actions (`.github/workflows/deploy.yml`) chạy `wrangler deploy`. Cũng có thể chạy tay ở tab Actions.
+
+Secret của repo (Settings → Secrets and variables → Actions):
+
+- `CLOUDFLARE_API_TOKEN` — token mẫu "Edit Cloudflare Workers".
+- `CLOUDFLARE_ACCOUNT_ID`
+- `TEAMS_JS_B64` — base64 của `src/teams.js` thật. Đổi danh sách đội thì cập nhật:
+  `base64 -i src/teams.js | gh secret set TEAMS_JS_B64 -R quangthang0502/christmas-tree-vote`
+
+`ADMIN_PASSWORD` vẫn đặt thẳng trên Cloudflare, chỉ cần làm một lần:
+
 ```bash
 npx wrangler secret put ADMIN_PASSWORD
-npm run deploy
 ```
+
+Deploy tay từ máy: `npm run deploy`.
 
 ## Cấu trúc
 

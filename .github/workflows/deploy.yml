@@ -1,0 +1,43 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      # src/teams.js (danh sách đội thật) bị gitignore: dựng lại từ secret TEAMS_JS_B64.
+      - name: Tạo src/teams.js từ secret
+        env:
+          TEAMS_JS_B64: ${{ secrets.TEAMS_JS_B64 }}
+        run: |
+          if [ -z "$TEAMS_JS_B64" ]; then
+            echo "::error::Thiếu secret TEAMS_JS_B64 (base64 của src/teams.js)"
+            exit 1
+          fi
+          echo "$TEAMS_JS_B64" | base64 -d > src/teams.js
+          node --input-type=module -e "import('./src/teams.js').then(m => { if (!m.TEAMS?.length || !m.MEMBERS?.length) throw new Error('teams.js rỗng') })"
+
+      - name: Deploy lên Cloudflare Workers
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
