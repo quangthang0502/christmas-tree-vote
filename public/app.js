@@ -79,7 +79,7 @@ function voter() {
   app.innerHTML = `
     <div class="step"><b>1</b><div><h2>Bạn là ai?</h2><p>Gõ tên của bạn rồi chọn trong danh sách.</p></div></div>
     <div id="who"></div>
-    <div class="step"><b>2</b><div><h2>Chọn cây thông đẹp nhất</h2><p>Bấm vào ảnh để xem to. Bạn không thể chọn đội của mình.</p></div></div>
+    <div class="step"><b>2</b><div><h2>Bình chọn cây thông đẹp nhất</h2><p>Hình ảnh chỉ mang tính chất minh họa. Vui lòng dựa vào cây thực tế của đội để chọn lựa. Bạn không thể chọn đội của mình.</p></div></div>
     <div class="grid" id="grid"></div>
     <div class="submit"><span id="summary"></span><button id="send">Gửi bình chọn</button></div>
     <div class="progress">${status.voted}/${status.total} người đã bình chọn</div>`

@@ -13,8 +13,8 @@ main{max-width:1100px;margin:clamp(20px,5vh,60px) auto 0}
 section{text-align:center;margin-bottom:28px}
 .tag{font-size:12px;font-weight:800;letter-spacing:3px;color:var(--blue)}
 .tag:before,.tag:after{content:'✦';color:var(--gold);margin:0 12px}
-h1{font:bold clamp(58px,8vw,112px)/.9 Georgia,serif;color:var(--blue);letter-spacing:-.05em;margin:18px 0 24px;text-shadow:0 4px white;transform:rotate(-3deg)}
-h1 i{color:var(--red)}
+h1{font:bold clamp(58px,8vw,112px)/.9 "Noto Serif",Georgia,serif;color:var(--blue);letter-spacing:-.05em;margin:18px 0 24px;text-shadow:0 4px white}
+h1 i{color:var(--red);font-style:normal}
 .guide{display:flex;align-items:center;justify-content:center;gap:18px}
 .guide img{width:clamp(80px,9vw,120px);filter:drop-shadow(0 8px 6px #05497821)}
 .guide div{max-width:260px;background:white;text-align:left;padding:14px 20px;border-radius:22px 22px 22px 4px;box-shadow:0 8px 24px #16446b16;font-weight:550}
