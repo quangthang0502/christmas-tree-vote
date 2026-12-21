@@ -103,7 +103,7 @@ function drawWho() {
     const words = f.split(' ')
     const hits = MEMBERS.filter((m) => words.every((w) => m.f.includes(w))).slice(0, 8)
     list.innerHTML = hits.length
-      ? hits.map((m) => `<li><button data-id="${m.id}">${esc(m.name)} <small>${esc(byTeam.get(m.team).name)} · ${esc(m.group)}</small></button></li>`).join('')
+      ? hits.map((m) => `<li><button data-id="${m.id}">${esc(m.name)} <small>${esc(byTeam.get(m.team).name)}${m.group ? ' · ' + esc(m.group) : ''}</small></button></li>`).join('')
       : '<li style="padding:10px 12px;color:#5a7a99">Không tìm thấy tên này.</li>'
   }
   list.onclick = (e) => {
