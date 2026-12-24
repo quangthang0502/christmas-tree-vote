@@ -39,6 +39,10 @@ npx wrangler secret put ADMIN_PASSWORD
 
 Deploy tay từ máy: `npm run deploy`.
 
+## Danh sách đội và nhân sự
+
+`src/teams.js` (secret `TEAMS_JS_B64`) là danh sách **ban đầu**. Sửa hằng ngày thì làm ở trang quản trị (`/#admin`): thêm, sửa, xóa người; sửa tên đội và nhóm. Từ lần sửa đầu tiên, danh sách lưu trong Durable Object được dùng, deploy không ghi đè và đổi `TEAMS_JS_B64` không còn tác dụng.
+
 ## Cấu trúc
 
 - `src/worker.js` — API `/api/vote`, `/api/teams`, `/api/photo/:id` và Durable Object `VoteStore` lưu phiếu, ảnh.

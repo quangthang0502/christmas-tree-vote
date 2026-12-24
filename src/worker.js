@@ -1,8 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { TEAMS, MEMBERS } from './teams.js'
 
-const MEMBER = new Map(MEMBERS.map((m) => [m.id, m]))
-const TEAM = new Map(TEAMS.map((t) => [t.id, t]))
 const MAX_PHOTO = 1_500_000 // bytes; a Durable Object value can hold up to 2 MB
 
 class Safe extends Error {}
@@ -13,6 +11,7 @@ const sha = async (s) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('')
+const text = (v, max) => (typeof v === 'string' ? v.normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, max) : '')
 const sameSecret = async (a, b) => typeof a === 'string' && typeof b === 'string' && (await sha(a)) === (await sha(b))
 
 // One Durable Object holds the whole contest. Its methods run one at a time,
@@ -21,16 +20,30 @@ const sameSecret = async (a, b) => typeof a === 'string' && typeof b === 'string
 //   vote:<member>   { team, device, at }
 //   device:<hash>   member id that voted from this device
 //   photo:<team>    { type, bytes }   photos  { <team>: version }
+//   roster          { version, nextId, teams, members }
+// src/teams.js is only the starting list: once an organiser edits it, the stored roster wins.
 export class VoteStore extends DurableObject {
   async settings() {
     return (await this.ctx.storage.get('settings')) ?? { open: true, revealed: false }
   }
-  async votes() {
-    const map = await this.ctx.storage.list({ prefix: 'vote:' })
-    return [...map].map(([k, v]) => ({ member: Number(k.slice(5)), ...v }))
+  async roster() {
+    return (
+      (await this.ctx.storage.get('roster')) ?? {
+        version: 0,
+        nextId: Math.max(0, ...MEMBERS.map((m) => m.id)) + 1,
+        teams: TEAMS,
+        members: MEMBERS,
+      }
+    )
   }
-  tally(votes) {
-    const count = Object.fromEntries(TEAMS.map((t) => [t.id, 0]))
+  // Votes of people no longer on the list do not count.
+  async votes(members) {
+    const known = new Set(members.map((m) => m.id))
+    const map = await this.ctx.storage.list({ prefix: 'vote:' })
+    return [...map].map(([k, v]) => ({ member: Number(k.slice(5)), ...v })).filter((v) => known.has(v.member))
+  }
+  tally(votes, teams) {
+    const count = Object.fromEntries(teams.map((t) => [t.id, 0]))
     for (const v of votes) count[v.team]++
     return count
   }
@@ -48,31 +61,36 @@ export class VoteStore extends DurableObject {
     const s = this.ctx.storage
     const settings = await this.settings()
     const photos = (await s.get('photos')) ?? {}
+    const roster = structuredClone(await this.roster())
+    const { teams, members } = roster
+    const memberOf = (id) => members.find((m) => m.id === id)
+    const teamOf = (id) => teams.find((t) => t.id === id)
 
     if (x.action === 'status') {
-      const votes = await this.votes()
+      const votes = await this.votes(members)
       let device = null
       if (typeof x.key === 'string' && /^[a-f0-9]{32}$/.test(x.key)) {
         const id = await s.get('device:' + (await sha(x.key)))
         const v = id && (await s.get('vote:' + id))
-        if (v) device = { member: id, team: v.team }
+        if (v && memberOf(id)) device = { member: id, team: v.team }
       }
       return {
         ...settings,
         photos,
         voted: votes.length,
-        total: MEMBERS.length,
+        total: members.length,
+        roster: roster.version,
         device,
-        counts: settings.revealed ? this.tally(votes) : null,
+        counts: settings.revealed ? this.tally(votes, teams) : null,
       }
     }
 
     if (x.action === 'vote') {
       check(settings.open, 'Cổng bình chọn đang đóng.')
       check(typeof x.key === 'string' && /^[a-f0-9]{32}$/.test(x.key), 'Phiên không hợp lệ. Tải lại trang.')
-      const me = MEMBER.get(x.member)
+      const me = memberOf(x.member)
       check(me, 'Hãy chọn tên của bạn trong danh sách.')
-      check(TEAM.has(x.team), 'Hãy chọn một cây thông.')
+      check(teamOf(x.team), 'Hãy chọn một cây thông.')
       check(x.team !== me.team, 'Bạn không thể bình chọn cho đội của mình.')
       const device = await sha(x.key)
       check(!(await s.get('device:' + device)), 'Thiết bị này đã bình chọn rồi.')
@@ -97,7 +115,7 @@ export class VoteStore extends DurableObject {
       await s.delete(['vote:' + x.member, 'device:' + v.device])
     }
     if (x.action === 'photo') {
-      check(TEAM.has(x.team), 'Đội không hợp lệ.')
+      check(teamOf(x.team), 'Đội không hợp lệ.')
       if (x.data === null) {
         await s.delete('photo:' + x.team)
         delete photos[x.team]
@@ -111,13 +129,63 @@ export class VoteStore extends DurableObject {
       }
       await s.put('photos', photos)
     }
-    check(['admin', 'settings', 'unvote', 'photo'].includes(x.action), 'Yêu cầu không hợp lệ.')
+    if (x.action === 'member') {
+      // id: null adds a person, otherwise edits them.
+      const next = { id: x.id ?? roster.nextId, name: text(x.name, 80), team: x.team, group: text(x.group, 40) }
+      check(next.name, 'Hãy nhập họ và tên.')
+      check(teamOf(next.team), 'Đội không hợp lệ.')
+      const same = (a, b) => a.toLowerCase() === b.toLowerCase()
+      check(
+        !members.some((m) => m.id !== next.id && m.team === next.team && same(m.name, next.name)),
+        `${next.name} đã có trong ${teamOf(next.team).name}.`,
+      )
+      if (x.id == null) {
+        members.push(next)
+        roster.nextId++
+      } else {
+        const i = members.findIndex((m) => m.id === x.id)
+        check(i >= 0, 'Người này không còn trong danh sách.')
+        const v = await s.get('vote:' + x.id)
+        check(
+          v?.team !== next.team,
+          `${members[i].name} đã bình chọn cho ${teamOf(next.team).name} nên không thể chuyển vào đội đó. Hãy xóa phiếu của người này trước.`,
+        )
+        members[i] = next
+      }
+    }
+    if (x.action === 'removeMember') {
+      const i = members.findIndex((m) => m.id === x.id)
+      check(i >= 0, 'Người này không còn trong danh sách.')
+      members.splice(i, 1)
+      const v = await s.get('vote:' + x.id)
+      if (v) await s.delete(['vote:' + x.id, 'device:' + v.device])
+    }
+    if (x.action === 'team') {
+      const t = teamOf(x.id)
+      check(t, 'Đội không hợp lệ.')
+      const name = text(x.name, 40)
+      check(name, 'Hãy nhập tên đội.')
+      check(Array.isArray(x.groups) && x.groups.length <= 20, 'Danh sách nhóm không hợp lệ.')
+      t.name = name
+      t.groups = [...new Set(x.groups.map((g) => text(g, 40)).filter(Boolean))]
+    }
+    if (['member', 'removeMember', 'team'].includes(x.action)) {
+      roster.version++
+      await s.put('roster', roster)
+    }
+    check(
+      ['admin', 'settings', 'unvote', 'photo', 'member', 'removeMember', 'team'].includes(x.action),
+      'Yêu cầu không hợp lệ.',
+    )
 
-    const votes = await this.votes()
+    const votes = await this.votes(members)
     return {
       ...(await this.settings()),
       photos,
-      counts: this.tally(votes),
+      roster: roster.version,
+      teams,
+      members,
+      counts: this.tally(votes, teams),
       votes: votes.sort((a, b) => b.at - a.at).map(({ member, team, at }) => ({ member, team, at })),
     }
   }
@@ -139,7 +207,10 @@ export default {
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request)
     const store = env.VOTES.get(env.VOTES.idFromName('contest'))
 
-    if (url.pathname === '/api/teams') return json({ teams: TEAMS, members: MEMBERS })
+    if (url.pathname === '/api/teams') {
+      const { version, teams, members } = await store.roster()
+      return json({ version, teams, members })
+    }
 
     const photo = /^\/api\/photo\/(\d+)$/.exec(url.pathname)
     if (photo && request.method === 'GET') {

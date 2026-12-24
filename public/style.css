@@ -71,7 +71,14 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#5a7a99}
 td.n{font-variant-numeric:tabular-nums;font-weight:700}
 .adm-tree{display:flex;align-items:center;gap:10px}.adm-tree img,.adm-tree span{flex:none;width:48px;height:48px;border-radius:8px;object-fit:cover;background:#eaf6ff;display:block;overflow:hidden}
 label.up{display:inline-block;font-size:13px;font-weight:650;color:var(--blue);cursor:pointer;text-decoration:underline}label.up input{display:none}
-.scroll{overflow-x:auto}
+.scroll{overflow-x:auto}.scroll.tall{max-height:460px;overflow-y:auto}
+select{font:inherit;font-size:16px;color:inherit;border:1px solid #d8d3c5;border-radius:12px;background:#fffefa;padding:12px}
+.toolbar #mfilter{flex:1 1 200px;max-width:320px}td.act{white-space:nowrap;text-align:right}
+dialog#editor{border:none;border-radius:20px;padding:24px;width:min(92vw,440px);background:#fffefa;color:inherit}
+dialog#editor::backdrop{background:#0b2440cc}
+dialog#editor label{display:block;font-size:13px;font-weight:650;margin-top:14px}dialog#editor label input,dialog#editor select{display:block;width:100%;margin-top:4px;font-weight:400}
+dialog#editor .err{color:#a52b24;font-weight:600;margin:12px 0 0}dialog#editor .err:empty{display:none}
+dialog#editor .row{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
 @media(max-width:560px){h1{font-size:min(58px,15vw);white-space:nowrap}h1 i{display:block}.tree .choose{font-size:13px;padding:8px 4px;white-space:nowrap}article{padding:20px 14px}.grid{grid-template-columns:repeat(2,1fr);gap:10px}.tree h3{font-size:16px}.rank li{grid-template-columns:32px 44px 1fr auto;gap:8px}.rank .thumb{width:44px;height:44px}}
 @media(prefers-reduced-motion:reduce){.tree{transition:none}}
 body.admin section,body.admin footer{display:none}

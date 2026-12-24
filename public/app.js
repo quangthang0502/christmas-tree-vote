@@ -20,7 +20,21 @@ async function api(body) {
 }
 
 let TEAMS = [], MEMBERS = [], byMember = new Map(), byTeam = new Map()
-let status = null, me = null, pick = null
+let status = null, me = null, pick = null, rosterVersion = null
+
+function setRoster(teams, members, version) {
+  TEAMS = teams
+  byTeam = new Map(TEAMS.map((t) => [t.id, t]))
+  MEMBERS = members.map((m) => ({ ...m, f: fold(m.name) }))
+  byMember = new Map(MEMBERS.map((m) => [m.id, m]))
+  rosterVersion = version
+}
+async function loadRoster() {
+  const r = await fetch('/api/teams')
+  if (!r.ok) throw Error('Chưa tải được danh sách. Tải lại trang.')
+  const d = await r.json()
+  setRoster(d.teams, d.members, d.version)
+}
 
 const photoUrl = (id, photos) => (photos?.[id] ? `/api/photo/${id}?v=${photos[id]}` : null)
 const pic = (t, photos) => {
@@ -190,6 +204,10 @@ async function admin(body) {
 let adminSig = '', uploading = false
 function drawAdmin(d) {
   adminSig = JSON.stringify(d)
+  setRoster(d.teams, d.members, d.roster)
+  // Redrawing must not lose what the organiser was filtering or where they had scrolled.
+  const kept = ['filter', 'mfilter', 'mteam'].map((id) => [id, $('#' + id)?.value || ''])
+  const top = $('#mscroll')?.scrollTop || 0
   const voters = new Map(d.votes.map((v) => [v.member, v]))
   const time = (ms) => new Date(ms).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })
   app.innerHTML = `<h2>Quản trị cuộc thi</h2>
@@ -201,13 +219,23 @@ function drawAdmin(d) {
       <span class="pill">${d.votes.length}/${MEMBERS.length} đã bình chọn</span>
     </div>
     <h3>Các đội</h3><p>Tải ảnh cây thông của từng đội (ảnh được thu nhỏ tự động).</p>
-    <div class="scroll"><table><tr><th>Đội</th><th>Phiếu nhận</th><th>Thành viên đã vote</th><th>Ảnh</th></tr>${TEAMS.map((t) => {
+    <div class="scroll"><table><tr><th>Đội</th><th>Phiếu nhận</th><th>Thành viên đã vote</th><th>Ảnh</th><th></th></tr>${TEAMS.map((t) => {
       const ms = MEMBERS.filter((m) => m.team === t.id)
       const url = photoUrl(t.id, d.photos)
       return `<tr><td><div class="adm-tree">${url ? `<img src="${url}" alt="">` : `<span>${treeSVG(t.id)}</span>`}<div><b>${esc(t.name)}</b><br><small>${esc(t.groups.join(', '))}</small></div></div></td>
         <td class="n">${d.counts[t.id]}</td><td class="n">${ms.filter((m) => voters.has(m.id)).length}/${ms.length}</td>
-        <td><label class="up">${url ? 'Đổi ảnh' : 'Tải ảnh'}<input type="file" accept="image/*" data-photo="${t.id}"></label>${url ? ` · <button class="link" data-del="${t.id}">Xóa</button>` : ''}</td></tr>`
+        <td><label class="up">${url ? 'Đổi ảnh' : 'Tải ảnh'}<input type="file" accept="image/*" data-photo="${t.id}"></label>${url ? ` · <button class="link" data-del="${t.id}">Xóa</button>` : ''}</td>
+        <td><button class="link" data-team="${t.id}">Sửa đội</button></td></tr>`
     }).join('')}</table></div>
+    <h3 style="margin-top:26px">Danh sách nhân sự</h3><p>${MEMBERS.length} người. Thay đổi có hiệu lực ngay trên trang bình chọn.</p>
+    <div class="toolbar" style="margin:0 0 8px"><input id="mfilter" placeholder="Tìm theo tên…" aria-label="Tìm nhân sự theo tên">
+      <select id="mteam" aria-label="Lọc theo đội"><option value="">Tất cả đội</option>${TEAMS.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>
+      <button id="madd">+ Thêm người</button></div>
+    <div class="scroll tall" id="mscroll"><table id="members"><tr><th>Họ và tên</th><th>Đội</th><th>Nhóm</th><th>Đã vote</th><th></th></tr>${[...MEMBERS]
+      .sort((a, b) => a.team - b.team)
+      .map((m) => `<tr data-f="${esc(m.f)}" data-t="${m.team}"><td>${esc(m.name)}</td><td>${esc(byTeam.get(m.team).name)}</td><td>${esc(m.group)}</td><td>${voters.has(m.id) ? '✓' : ''}</td>
+        <td class="act"><button class="link" data-member="${m.id}">Sửa</button><button class="link" data-remove="${m.id}">Xóa</button></td></tr>`)
+      .join('')}</table></div>
     <h3 style="margin-top:26px">Phiếu bầu</h3><p>Nếu ai đó bị người khác vote mạo danh, xóa phiếu để họ vote lại.</p>
     <input id="filter" placeholder="Lọc theo tên…" style="max-width:320px;margin-bottom:8px">
     <div class="scroll"><table id="votes"><tr><th>Người vote</th><th>Đội của họ</th><th>Bình chọn cho</th><th>Lúc</th><th></th></tr>${d.votes
@@ -222,6 +250,18 @@ function drawAdmin(d) {
     if (s) return admin({ action: 'settings', [s.dataset.set]: s.dataset.v === 'true' })
     const del = e.target.closest('[data-del]')
     if (del && confirm('Xóa ảnh của ' + byTeam.get(Number(del.dataset.del)).name + '?')) return admin({ action: 'photo', team: Number(del.dataset.del), data: null })
+    if (e.target.closest('#madd')) return editMember(null)
+    const ed = e.target.closest('[data-member]')
+    if (ed) return editMember(byMember.get(Number(ed.dataset.member)))
+    const te = e.target.closest('[data-team]')
+    if (te) return editTeam(byTeam.get(Number(te.dataset.team)))
+    const rm = e.target.closest('[data-remove]')
+    if (rm) {
+      const m = byMember.get(Number(rm.dataset.remove))
+      const voted = voters.has(m.id) ? '\nNgười này đã bình chọn, phiếu của họ cũng sẽ bị xóa.' : ''
+      if (confirm(`Xóa ${m.name} (${byTeam.get(m.team).name}) khỏi danh sách?${voted}`)) admin({ action: 'removeMember', id: m.id })
+      return
+    }
     const u = e.target.closest('[data-unvote]')
     if (u && confirm('Xóa phiếu của ' + byMember.get(Number(u.dataset.unvote)).name + '? Người này sẽ vote lại được.'))
       return admin({ action: 'unvote', member: Number(u.dataset.unvote) })
@@ -244,6 +284,59 @@ function drawAdmin(d) {
     const f = fold(e.target.value)
     for (const tr of $('#votes').querySelectorAll('tr[data-f]')) tr.hidden = !tr.dataset.f.includes(f)
   }
+  const filterMembers = () => {
+    const f = fold($('#mfilter').value), t = $('#mteam').value
+    for (const tr of $('#members').querySelectorAll('tr[data-f]')) tr.hidden = !tr.dataset.f.includes(f) || (t && tr.dataset.t !== t)
+  }
+  $('#mfilter').oninput = $('#mteam').oninput = filterMembers
+  for (const [id, value] of kept) if (value) $('#' + id).value = value
+  $('#filter').oninput({ target: $('#filter') })
+  filterMembers()
+  $('#mscroll').scrollTop = top
+}
+
+// One dialog for both forms. It sits outside #app, so a live refresh cannot wipe it.
+function openEditor(title, fields, toBody) {
+  const d = $('#editor')
+  d.innerHTML = `<form><h2>${esc(title)}</h2>${fields}<p role="alert" class="err"></p>
+    <div class="row"><button type="button" class="alt">Hủy</button><button>Lưu</button></div></form>`
+  $('.alt', d).onclick = () => d.close()
+  $('form', d).onsubmit = async (e) => {
+    e.preventDefault()
+    const save = $('.row button:last-child', d)
+    save.disabled = true
+    try {
+      const data = await api({ ...toBody(new FormData(e.target)), password })
+      d.close()
+      say()
+      if (location.hash === '#admin') drawAdmin(data)
+    } catch (err) {
+      $('.err', d).textContent = err.message
+      save.disabled = false
+    }
+  }
+  d.showModal()
+}
+
+function editMember(m) {
+  const current = m?.team ?? (Number($('#mteam').value) || TEAMS[0].id)
+  openEditor(
+    m ? 'Sửa thông tin' : 'Thêm người',
+    `<label>Họ và tên<input name="name" required maxlength="80" autocomplete="off" value="${esc(m?.name ?? '')}"></label>
+    <label>Đội<select name="team">${TEAMS.map((t) => `<option value="${t.id}"${t.id === current ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+    <label>Nhóm (có thể để trống)<input name="group" maxlength="40" autocomplete="off" list="groups" value="${esc(m?.group ?? '')}"></label>
+    <datalist id="groups">${[...new Set(TEAMS.flatMap((t) => t.groups))].map((g) => `<option value="${esc(g)}">`).join('')}</datalist>`,
+    (f) => ({ action: 'member', id: m?.id ?? null, name: f.get('name'), team: Number(f.get('team')), group: f.get('group') }),
+  )
+}
+
+function editTeam(t) {
+  openEditor(
+    'Sửa ' + t.name,
+    `<label>Tên đội<input name="name" required maxlength="40" autocomplete="off" value="${esc(t.name)}"></label>
+    <label>Các nhóm hiện dưới tên đội (cách nhau bằng dấu phẩy)<input name="groups" autocomplete="off" value="${esc(t.groups.join(', '))}"></label>`,
+    (f) => ({ action: 'team', id: t.id, name: f.get('name'), groups: f.get('groups').split(',') }),
+  )
 }
 
 // Resize in the browser so a phone photo (often 5-10 MB) fits the store.
@@ -265,13 +358,7 @@ async function shrink(file) {
 
 async function load() {
   try {
-    if (!TEAMS.length) {
-      const r = await fetch('/api/teams').then((r) => r.json())
-      TEAMS = r.teams
-      byTeam = new Map(TEAMS.map((t) => [t.id, t]))
-      MEMBERS = r.members.map((m) => ({ ...m, f: fold(m.name) }))
-      byMember = new Map(MEMBERS.map((m) => [m.id, m]))
-    }
+    if (!TEAMS.length) await loadRoster()
     const isAdmin = location.hash === '#admin'
     document.body.classList.toggle('admin', isAdmin)
     $('#switch').textContent = isAdmin ? '← Trang bình chọn' : 'Quản trị ↗'
@@ -279,6 +366,7 @@ async function load() {
     if (isAdmin) return password ? admin({ action: 'admin' }) : adminLogin()
     app.onclick = app.onchange = null
     status = await api({ action: 'status', key })
+    if (status.roster !== rosterVersion) await loadRoster()
     voter()
   } catch (e) {
     app.innerHTML = ''
@@ -298,22 +386,28 @@ setInterval(async () => {
   if (document.hidden || !TEAMS.length) return
   try {
     if (location.hash === '#admin') {
-      if (!password || !$('#votes') || uploading || (app.contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) return
+      if (!password || !$('#votes') || uploading || (app.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName))) return
       const d = await api({ action: 'admin', password })
       if (location.hash !== '#admin' || JSON.stringify(d) === adminSig) return
-      const filter = $('#filter')?.value || ''
-      drawAdmin(d)
-      if (filter) {
-        $('#filter').value = filter
-        $('#filter').dispatchEvent(new Event('input'))
-      }
-      return
+      return drawAdmin(d)
     }
     if (tick % 2 || !status) return
     const s = await api({ action: 'status', key })
     if (location.hash === '#admin') return
-    // Leave the voting form alone while someone is filling it in.
-    if (mode(s) === 'form' && mode(status) === 'form') return void (status = s)
+    const changed = s.roster !== rosterVersion
+    if (changed) await loadRoster()
+    if (location.hash === '#admin') return
+    // Leave the voting form alone while someone is filling it in, unless the list itself changed.
+    if (mode(s) === 'form' && mode(status) === 'form') {
+      status = s
+      if (!changed) return
+      if (me) {
+        me = byMember.get(me.id) ?? null
+        if (!me || pick === me.team) pick = null
+        drawWho()
+      }
+      return drawGrid()
+    }
     if (JSON.stringify(s) === JSON.stringify(status)) return
     status = s
     voter()
